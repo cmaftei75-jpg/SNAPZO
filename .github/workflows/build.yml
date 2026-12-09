@@ -1,0 +1,64 @@
+name: Snapzo Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      create_key:
+        description: "Bifeaza DOAR prima data: creeaza cheia de semnare"
+        type: boolean
+        default: false
+
+jobs:
+  key:
+    if: ${{ inputs.create_key == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Generate key
+        run: |
+          PASS=$(openssl rand -hex 16)
+          keytool -genkeypair -v -keystore upload.jks -alias upload -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PASS" -keypass "$PASS" -dname "CN=Snapzo, O=Snapzo, C=DE"
+          mkdir out && cp upload.jks out/
+          base64 -w0 upload.jks > out/KEYSTORE_BASE64.txt
+          echo -n "$PASS" > out/KEYSTORE_PASSWORD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SECRET-signing-key-keep-safe
+          path: out/
+          retention-days: 1
+
+  build:
+    if: ${{ inputs.create_key != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: |
+          unzip -q Snapzo-Android.zip -d work
+          mv work/snapzo app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: bash app/ci/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapzo-apk-for-phone
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snapzo-aab-for-play-store
+          path: app/build/app/outputs/bundle/release/app-release.aab
